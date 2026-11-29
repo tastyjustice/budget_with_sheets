@@ -9,9 +9,11 @@ Tabs:
 
 import os
 import json
+import traceback
 from datetime import date, timedelta
 from pathlib import Path
 from dotenv import load_dotenv
+import db
 
 import plaid
 from plaid import ApiException
@@ -138,7 +140,6 @@ def append_new_transactions(sheet, rows: list[list], existing_index: dict[str, d
     Rows that exist AND are LOCKED are left completely untouched.
     Rows that exist and are NOT locked are also left alone (already synced, user hasn't edited).
     """
-    #TODO: make sure the integer amounts are converted to floats before uploading into the db
     new_rows = [r for r in rows if r[COL_TRANSACTION_ID - 1] not in existing_index]
     if not new_rows:
         print("  No new transactions to add.")
@@ -239,27 +240,31 @@ def main():
     existing_index = get_sheet_index(sheet)
     locked_count   = sum(1 for v in existing_index.values() if v["locked"])
     print(f"Sheet has {len(existing_index)} existing transactions ({locked_count} locked).\n")
-
     tokens = load_access_tokens()
     if not tokens:
         return
 
-    total_added = 0
-    for i, token in enumerate(tokens, 1):
-        name = get_institution_name(plaid_client, token, fallback=f"account {i}")
-        print(f"Fetching from account {name} ({i} of {len(tokens)})…")
-        try:
-            txns  = fetch_transactions(plaid_client, token)
-            rows  = transactions_to_rows(txns)
-            added = append_new_transactions(sheet, rows, existing_index)
-            total_added += added
-            # Update index so duplicate IDs across multiple tokens are caught
-            for r in rows:
-                existing_index[r[COL_TRANSACTION_ID - 1]] = {"row": -1, "locked": False}
-        except ApiException as e:
-            print(f"  {describe_plaid_error(e, i, name)}")
-        except Exception as e:
-            print(f"  Error: {e}")
+    conn = db.connect()
+    try:
+        total_added = 0
+        for i, token in enumerate(tokens, 1):
+            name = get_institution_name(plaid_client, token, fallback=f"account {i}")
+            print(f"Fetching from account {name} ({i} of {len(tokens)})…")
+            try:
+                txns  = fetch_transactions(plaid_client, token)
+                db.upsert_transactions(conn, txns)
+                rows  = transactions_to_rows(txns)
+                added = append_new_transactions(sheet, rows, existing_index)
+                total_added += added
+                for r in rows:
+                    existing_index[r[COL_TRANSACTION_ID - 1]] = {"row": -1, "locked": False}
+            except ApiException as e:
+                print(f"  {describe_plaid_error(e, i, name)}")
+            except Exception as e:
+                print(f"  Error: {e}")
+                traceback.print_exc()
+    finally:
+        conn.close()
 
     print(f"\nDone! {total_added} new transactions added to '{tab_name}'.")
     print(f"Manual entries tab '{manual_tab_name}' is ready for cash transactions.")

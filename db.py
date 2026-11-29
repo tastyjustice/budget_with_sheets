@@ -14,6 +14,7 @@ SCHEMA = """
             plaid_primary TEXT,
             plaid_detailed TEXT,
             category TEXT,
+            owner TEXT,
             name TEXT NOT NULL
          );
          """

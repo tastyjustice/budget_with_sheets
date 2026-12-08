@@ -6,17 +6,20 @@ DEFAULT_DB_PATH = Path(__file__).parent / "budget.db"
 
 SCHEMA = """
          CREATE TABLE IF NOT EXISTS transactions (
-            transaction_id TEXT PRIMARY KEY NOT NULL,
-            date TEXT NOT NULL, 
-            merchant_name TEXT, 
-            amount_cents INTEGER NOT NULL,
-            account_id TEXT NOT NULL, 
-            plaid_primary TEXT,
-            plaid_detailed TEXT,
-            category TEXT,
-            owner TEXT,
-            name TEXT NOT NULL
-         );
+             transaction_id  TEXT PRIMARY KEY NOT NULL,
+             date            TEXT NOT NULL,
+             name            TEXT NOT NULL,
+             merchant_name   TEXT,
+             amount_cents    INTEGER NOT NULL,
+             account_id      TEXT NOT NULL,
+             plaid_primary   TEXT,
+             plaid_detailed  TEXT,
+             category        TEXT,
+             category_source TEXT CHECK (category_source IN ('llm', 'user')),
+             necessity       TEXT CHECK (necessity IN ('necessary', 'optional')),
+             owner           TEXT,
+             source          TEXT NOT NULL DEFAULT 'plaid' CHECK (source IN ('plaid', 'manual'))
+             );
          """
 
 def connect(path=DEFAULT_DB_PATH) -> sqlite3.Connection:
@@ -59,7 +62,7 @@ def upsert_transactions(connection, transactions: list[dict]) -> int:
                  amount_cents   = excluded.amount_cents,
                  account_id     = excluded.account_id,
                  plaid_primary  = excluded.plaid_primary,
-                 plaid_detailed = excluded.plaid_detailed\
+                 plaid_detailed = excluded.plaid_detailed
         """
     rows = [to_db_row(t) for t in transactions]
     with connection:
